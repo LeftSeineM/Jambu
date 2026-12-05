@@ -1,0 +1,25 @@
+{
+  "name": "jambu",
+  "version": "0.1.0",
+  "description": "Jambu (JLC + Bambu) — AI-driven Wish-to-Board Hardware Slicer for LCEDA Pro (.eprj3 + CLI): PCB Manufacturing Pack + Bambu 3D Enclosure STL + Self-Test Firmware.",
+  "type": "module",
+  "bin": {
+    "jambu": "./src/cli.js"
+  },
+  "scripts": {
+    "doctor": "node src/cli.js doctor",
+    "slice": "node src/cli.js slice",
+    "case1": "node src/cli.js slice --spec cases/case1-touch-nightlight/jambu.spec.json --out cases/case1-touch-nightlight/dist"
+  },
+  "keywords": [
+    "lceda",
+    "easyeda",
+    "eprj3",
+    "pcb",
+    "hardware",
+    "ai-agent",
+    "bambu",
+    "stl"
+  ],
+  "license": "Apache-2.0"
+}
