@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "0.1.0",
+  "id": "case1-touch-nightlight",
+  "name": "Jambu 桌面触摸氛围灯",
+  "wish": "我想做一个放办公桌上的 Type-C 触摸氛围小夜灯，50x50mm 圆角方板，摸一下开灯再摸一下关灯，6 颗柔和白光 LED 环形分布，带电源指示灯，附带可直接用拓竹打印的柔光外壳。",
+  "template": "touch-nightlight",
+  "board": {
+    "widthMm": 50,
+    "heightMm": 50,
+    "cornerRadiusMm": 5,
+    "thicknessMm": 1.6,
+    "layers": 2,
+    "mountingHoles": {
+      "enabled": true,
+      "diameterMm": 2.2,
+      "insetMm": 4.0
+    },
+    "silkscreenTitle": "JAMBU NIGHTLIGHT v1"
+  },
+  "power": {
+    "source": "usb-c-5v",
+    "voltageV": 5.0,
+    "usbEdge": "bottom",
+    "ccPullDown": true,
+    "powerIndicatorLed": true
+  },
+  "control": {
+    "mode": "touch-toggle",
+    "ic": "TTP223",
+    "driver": "AO3400A"
+  },
+  "lighting": {
+    "ledType": "LED_WHITE_0603",
+    "count": 6,
+    "pattern": "ring",
+    "ringRadiusMm": 12.0,
+    "targetCurrentMaPerLed": 10
+  },
+  "enclosure": {
+    "enabled": true,
+    "printer": "Bambu Lab",
+    "wallThicknessMm": 2.0,
+    "clearanceMm": 0.4,
+    "baseHeightMm": 10.0,
+    "lidHeightMm": 8.0,
+    "usbCutoutWidthMm": 10.0,
+    "usbCutoutHeightMm": 4.2,
+    "diffuserWindow": true
+  }
+}
