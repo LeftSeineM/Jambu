@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { doctor, liveVerifyBomParts } from "./eda/lceda-bridge.js";
+import { buildRealEprj3Project } from "./eda/eprj3-compiler.js";
 import { solveTouchNightlight } from "./solver/nightlight-solver.js";
 import { generateEnclosureStls } from "./enclosure/stl-generator.js";
 import { generateSliceReportHtml } from "./report/html-report.js";
@@ -53,18 +54,25 @@ function main() {
     const liveBom = liveVerifyBomParts(solved);
     fs.writeFileSync(path.join(outDir, "bom-audit.json"), JSON.stringify(liveBom, null, 2), "utf-8");
 
-    console.log(`[Jambu] 3/4 生成同源拓竹 3D 打印外壳 STL ...`);
+    console.log(`[Jambu] 3/5 生成同源拓竹 3D 打印外壳 STL ...`);
     const enclosure = generateEnclosureStls(solved, spec.enclosure || {}, path.join(outDir, "enclosure"));
 
-    const edaBuild = {
-      ok: liveBom.verified,
-      summary: liveBom.verified
-        ? `已连通本机嘉立创EDA CLI，实时核验 ${liveBom.matchedCount}/${liveBom.totalUnique} 种立创器件（Basic Part ${liveBom.basicUnique} 种，耗时 ${liveBom.durationMs}ms）`
-        : liveBom.reason,
-      projectDir: path.join(outDir, "eprj3")
-    };
+    let edaBuild;
+    if (opts["skip-eda"]) {
+      edaBuild = {
+        ok: liveBom.verified,
+        summary: "已跳过 .eprj3 构建 (--skip-eda)",
+        projectDir: path.join(outDir, "eprj3"),
+        screenshots: [],
+        stepsLog: []
+      };
+    } else {
+      console.log(`[Jambu] 4/5 驱动嘉立创EDA 4.1.126 CLI 构建真实 .eprj3 + 自动布线 + 铺铜 + DRC + 截图 ...`);
+      edaBuild = buildRealEprj3Project(solved, outDir);
+      fs.writeFileSync(path.join(outDir, "eda-build.json"), JSON.stringify(edaBuild, null, 2), "utf-8");
+    }
 
-    console.log(`[Jambu] 4/4 生成单文件交互式硬件切片报告 ...`);
+    console.log(`[Jambu] 5/5 生成单文件交互式硬件切片报告 ...`);
     const reportPath = generateSliceReportHtml(
       solved,
       liveBom,
@@ -81,6 +89,9 @@ function main() {
           constraintsPassed: solved.allConstraintsPassed,
           bomStats: solved.bomStats,
           liveBomVerified: liveBom.verified,
+          edaBuildOk: edaBuild.ok,
+          edaSummary: edaBuild.summary,
+          screenshots: edaBuild.screenshots || [],
           enclosureFiles: enclosure.files.map((f) => f.path),
           reportPath
         },

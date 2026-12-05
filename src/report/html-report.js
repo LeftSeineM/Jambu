@@ -74,6 +74,24 @@ export function generateSliceReportHtml(solved, liveBom, enclosure, edaBuild, ou
     )
     .join("\n");
 
+  const shotsHtml = (edaBuild?.screenshots || []).length
+    ? `<div class="card" style="margin-bottom:24px;">
+        <h2>嘉立创 EDA 4.1.126 实拍画布渲染 <span class="badge ok">${edaBuild.screenshots.length} 张</span></h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;">
+          ${edaBuild.screenshots
+            .map((p) => {
+              const rel = path.relative(path.dirname(outPath), p).replace(/\\/g, "/");
+              const label = path.basename(p);
+              return `<div style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:10px;">
+                <div style="font-size:12px;color:#9ca3af;margin-bottom:8px;"><code>${label}</code></div>
+                <img src="${rel}" alt="${label}" style="width:100%;border-radius:6px;display:block;" />
+              </div>`;
+            })
+            .join("")}
+        </div>
+      </div>`
+    : "";
+
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -185,6 +203,8 @@ export function generateSliceReportHtml(solved, liveBom, enclosure, edaBuild, ou
       </div>
     </div>
   </div>
+
+  ${shotsHtml}
 
   <div class="card">
     <h2>立创商城 BOM 物料清单（Basic Part 优先）</h2>

@@ -72,17 +72,17 @@ export function solveTouchNightlight(spec) {
     addComp("D_PWR", pwrLedPart, cx + 14.5, 10.0, 90, "power");
   }
 
-  // Control & driver zone (center-lower)
-  addComp("U1", VERIFIED_PARTS.IC_TTP223, cx, cy - 5.0, 0, "control");
-  addComp("C3", VERIFIED_PARTS.C_100N_0603, cx - 5.5, cy - 5.0, 90, "control");
-  addComp("Q1", VERIFIED_PARTS.MOSFET_AO3400A, cx + 6.5, cy - 5.0, 0, "driver");
-  addComp("R4", VERIFIED_PARTS.R_100_0603, cx + 3.0, cy - 8.5, 0, "driver");
-  addComp("R5", VERIFIED_PARTS.R_10K_0603, cx + 6.5, cy - 10.0, 0, "driver");
+  // Control & driver zone (clean strip between USB-C power zone and LED ring)
+  addComp("U1", VERIFIED_PARTS.IC_TTP223, cx - 2.0, 15.0, 0, "control");
+  addComp("C3", VERIFIED_PARTS.C_100N_0603, cx - 7.5, 15.0, 90, "control");
+  addComp("Q1", VERIFIED_PARTS.MOSFET_AO3400A, cx + 6.5, 15.0, 0, "driver");
+  addComp("R4", VERIFIED_PARTS.R_100_0603, cx + 2.5, 14.5, 90, "driver");
+  addComp("R5", VERIFIED_PARTS.R_10K_0603, cx + 11.5, 15.0, 90, "driver");
 
-  // Ring LED array + paired current-limiting resistors
-  const ringCenterY = cy + 3.0;
+  // Ring LED array + paired current-limiting resistors (upper zone, clear of control strip)
+  const ringCenterY = cy + 6.0;
   const rLed = spec.lighting.ringRadiusMm || 12.0;
-  const rRes = Math.max(6.0, rLed - 4.2);
+  const rRes = Math.max(6.5, rLed - 4.2);
   const ledCoords = [];
 
   for (let i = 0; i < ledCount; i++) {
