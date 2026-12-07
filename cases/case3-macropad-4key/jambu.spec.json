@@ -1,17 +1,17 @@
 {
   "schemaVersion": "0.1.0",
   "id": "case3-macropad-4key",
-  "name": "Jambu USB-C 迷你 4 键宏键盘",
-  "wish": "帮我做一个 70x50mm 的 ESP32-C3 迷你 4 键桌面宏键盘，Type-C 供电，带 4 个独立快捷键与 2 颗状态氛围灯，正面印 JAMBU PAD",
+  "name": "Jambu ESP32-S3 原生 USB 迷你 4 键宏键盘",
+  "wish": "帮我做一个 76x52mm 的 ESP32-S3 原生 USB HID 迷你 4 键宏键盘，Type-C 直连电脑即插即用，4 颗独立快捷键（复制/粘贴/截图/撤销）+ 2 颗状态氛围灯 + 拓竹 4 键开孔外壳与可打印键帽，正面印 JAMBU PAD",
   "blocks": [
-    { "id": "usb-c-5v", "powerIndicatorLed": true },
-    { "id": "mcu-esp32c3-min" },
-    { "id": "tact-button", "count": 4 },
-    { "id": "led-ring", "count": 2, "ledType": "LED_RED_0603", "ringRadiusMm": 10.0, "targetCurrentMaPerLed": 10 }
+    { "id": "usb-c-5v", "powerIndicatorLed": true, "usbData": true },
+    { "id": "mcu-esp32s3-mini" },
+    { "id": "tact-button", "count": 4, "spacingMm": 14.0, "yMm": 41.0 },
+    { "id": "led-ring", "count": 2, "ledType": "LED_WHITE_0603", "ringRadiusMm": 10.0, "targetCurrentMaPerLed": 10 }
   ],
   "board": {
-    "widthMm": 70,
-    "heightMm": 50,
+    "widthMm": 76,
+    "heightMm": 52,
     "cornerRadiusMm": 5,
     "thicknessMm": 1.6,
     "layers": 2,
@@ -27,6 +27,6 @@
     "lidHeightMm": 7.5,
     "usbCutoutWidthMm": 10.0,
     "usbCutoutHeightMm": 4.2,
-    "diffuserWindow": true
+    "diffuserWindow": false
   }
 }

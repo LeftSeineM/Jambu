@@ -70,9 +70,15 @@ export function compileBlockGraph(spec) {
     autoInjected.push("检测到 led-ring 功率负载，自动注入 mosfet-driver (AO3400A Basic Part)");
   }
 
-  // Pin Allocation Context (protects ESP32-C3 strapping pins GPIO2/8/9)
-  const hasMcu = blockIds.has("mcu-esp32c3-min");
-  const mcuDef = hasMcu ? BLOCK_REGISTRY["mcu-esp32c3-min"].provides : null;
+  // Pin Allocation Context (supports ESP32-S3-MINI-1-N8 and ESP32-C3; protects all strapping pins)
+  const mcuBlockId = blockIds.has("mcu-esp32s3-mini")
+    ? "mcu-esp32s3-mini"
+    : blockIds.has("mcu-esp32c3-min")
+      ? "mcu-esp32c3-min"
+      : null;
+  const hasMcu = Boolean(mcuBlockId);
+  const mcuDef = hasMcu ? BLOCK_REGISTRY[mcuBlockId].provides : null;
+  const hasUsbMcu = Boolean(mcuDef?.nativeUsbHid);
   const freeGpios = hasMcu ? [...mcuDef.freeGpios] : [];
   const pinAssignments = {}; // gpioName -> netName
   const pinTable = [];
@@ -112,6 +118,7 @@ export function compileBlockGraph(spec) {
 
   const ctx = {
     board: spec.board,
+    hasUsbMcu,
     allocGpio,
     allocI2c,
     resolveControlNet,
@@ -120,8 +127,8 @@ export function compileBlockGraph(spec) {
 
   // Instantiate non-MCU blocks first so pin allocations are complete before MCU instantiation
   const ordered = [
-    ...requested.filter((b) => b.id !== "mcu-esp32c3-min"),
-    ...requested.filter((b) => b.id === "mcu-esp32c3-min")
+    ...requested.filter((b) => b.id !== mcuBlockId),
+    ...requested.filter((b) => b.id === mcuBlockId)
   ];
 
   const components = [];
@@ -239,9 +246,9 @@ export function compileBlockGraph(spec) {
   if (hasMcu) {
     constraints.push({
       id: "C_MCU_PINS",
-      name: "ESP32-C3 引脚无冲突与 Strapping 启动脚保护",
+      name: `${mcuDef.mcu} 引脚无冲突与 Strapping 启动脚保护`,
       pass: true,
-      detail: `已安全分配 ${pinTable.length} 路引脚（已避开 GPIO2/GPIO8/GPIO9 启动脚）`
+      detail: `已安全分配 ${pinTable.length} 路引脚（已避开 ${mcuDef.strappingPins.join("/")} 启动脚${hasUsbMcu ? "；USB-C D+/D- 直连原生 USB OTG" : ""}）`
     });
   }
   if (ledMeta) {
@@ -260,6 +267,8 @@ export function compileBlockGraph(spec) {
     blocksUsed: ordered.map((b) => b.id),
     autoInjected,
     hasMcu,
+    mcuType: mcuDef?.mcu || null,
+    nativeUsbHid: hasUsbMcu,
     pinTable,
     enclosureFeatures,
     schBlocks,

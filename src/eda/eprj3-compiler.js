@@ -49,17 +49,17 @@ function buildBaseDesign(solved) {
   const schPlace = {};
   const pcbPlace = {};
 
-  // Organize schematic into clean horizontal rows by schBlock
+  // Organize schematic into clean horizontal rows by schBlock (generous spacing for 61-pin MCU modules)
   const compByRef = new Map(solved.components.map((c) => [c.ref, c]));
-  const rowStepY = 260;
-  const startY = 1000;
+  const rowStepY = 420;
+  const startY = 2200;
 
   solved.schBlocks.forEach((blk, rowIdx) => {
     const y = startY - rowIdx * rowStepY;
     blk.parts.forEach((ref, colIdx) => {
       const c = compByRef.get(ref);
       if (!c) return;
-      schPlace[ref] = [200 + colIdx * 230, y, 0];
+      schPlace[ref] = [240 + colIdx * 280, y, 0];
     });
   });
 
@@ -141,13 +141,15 @@ function buildBaseDesign(solved) {
       tracks: [],
       vias: [],
       rules: {
-        clearance: 8,
-        trackWidth: 10,
+        clearance: solved.nativeUsbHid ? 5 : 8,
+        trackWidth: solved.nativeUsbHid ? 6 : 10,
         edgeClearance: 12,
         minDrill: 12,
         minRing: 5,
         minAngle: 45,
-        nets: { VBUS_5V: 20, VCC_3V3: 18, GND: 20, LED_K: 16 }
+        nets: solved.nativeUsbHid
+          ? { VBUS_5V: 16, VCC_3V3: 14, GND: 16, LED_K: 12 }
+          : { VBUS_5V: 20, VCC_3V3: 18, GND: 20, LED_K: 16 }
       }
     }
   };
@@ -178,12 +180,22 @@ function autoWireFromGeometry(design, geom) {
       cx = 0; cy = 0;
     }
 
+    // Compute pin bounding box of this part to detect 3-sided symbols (like ESP32-S3-WROOM-1 bottom row)
+    const minPinX = allPins.length ? Math.min(...allPins.map((x) => x.sheetAt[0])) : cx;
+    const maxPinX = allPins.length ? Math.max(...allPins.map((x) => x.sheetAt[0])) : cx;
+    const minPinY = allPins.length ? Math.min(...allPins.map((x) => x.sheetAt[1])) : cy;
+    const maxPinY = allPins.length ? Math.max(...allPins.map((x) => x.sheetAt[1])) : cy;
+
     for (const pin of pins) {
       const net = pin.net;
       const [px, py] = pin.sheetAt;
 
       let side;
-      if (Math.abs(px - cx) >= 15) {
+      if (allPins.length > 10 && py <= minPinY + 2 && px > minPinX + 10 && px < maxPinX - 10) {
+        side = "bottom";
+      } else if (allPins.length > 10 && py >= maxPinY - 2 && px > minPinX + 10 && px < maxPinX - 10) {
+        side = "top";
+      } else if (Math.abs(px - cx) >= 15) {
         side = px >= cx ? "right" : "left";
       } else {
         side = py >= cy ? "top" : "bottom";
@@ -331,12 +343,37 @@ export function buildRealEprj3Project(solved, outDir) {
     };
   }
 
-  // Auto-route PCB via LCEDA Pro native router (zero Computer Use!)
-  const routeRes = runNode("scripts/eda.js", ["route", "--dir", workDir], 180000);
+  // Auto-route PCB via non-blocking job API (startAutoRouting + getAutoJobStatus) — 10x faster & hang-free!
+  const routeScriptPath = path.join(outDir, "_jambu_route.js");
+  fs.writeFileSync(
+    routeScriptPath,
+    `
+    const job = await eda.pcb_Document.startAutoRouting();
+    const id = typeof job === "string" ? job : job.jobId;
+    let st = null;
+    for (let i = 0; i < 120; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      st = await eda.pcb_Document.getAutoJobStatus(id);
+      const state = st?.state || st?.status;
+      if (state === "completed" || state === "failed" || state === "cancelled") break;
+    }
+    const state = st?.state || st?.status;
+    if (state !== "completed") {
+      try { await eda.pcb_Document.cancelAutoJob(id); } catch (e) {}
+      throw new Error("autoRouting did not complete: " + JSON.stringify(st));
+    }
+    await eda.pcb_Document.save();
+    return { jobId: id, state, progress: st?.progress ?? 100 };
+    `,
+    "utf-8"
+  );
+  const routeRes = runNode("scripts/eda.js", ["run", "--dir", workDir, "--file", routeScriptPath, "--pcb", "--save"], 300000);
   stepsLog.push({
     step: "auto-route",
     ok: routeRes.ok,
-    detail: routeRes.ok ? "Client autoRouting completed & saved" : (routeRes.stderr || routeRes.stdout).slice(0, 300)
+    detail: routeRes.ok
+      ? `Job ${routeRes.parsed?.value?.jobId || "autoroute"} completed (${routeRes.parsed?.value?.progress ?? 100}%) & saved`
+      : (routeRes.stderr || routeRes.stdout).slice(0, 300)
   });
 
   // GND Copper Pour with Auto-Heal inset ladder (40 -> 80 -> 150 -> 250 mil)

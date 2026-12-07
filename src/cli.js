@@ -53,7 +53,7 @@ function runSlicePipeline(rawSpec, outDir, opts = {}) {
   console.log(`[Jambu] 3/6 生成同源拓竹 3D 打印外壳 STL ...`);
   const enclosure = generateEnclosureStls(solved, spec.enclosure || {}, path.join(outDir, "enclosure"));
 
-  console.log(`[Jambu] 4/6 生成同源上电自检固件 (${solved.hasMcu ? "ESP32-C3 Arduino" : "纯硬件免固件"}) ...`);
+  console.log(`[Jambu] 4/6 生成同源固件 (${solved.nativeUsbHid ? "ESP32-S3 Native USB HID 宏键盘" : solved.hasMcu ? "ESP32-C3 Arduino" : "纯硬件免固件"}) ...`);
   const firmware = generateFirmware(solved, path.join(outDir, "firmware"));
 
   let edaBuild;

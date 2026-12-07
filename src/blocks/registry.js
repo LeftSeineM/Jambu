@@ -15,6 +15,7 @@ export const BLOCK_REGISTRY = {
     zone: "edge-bottom",
     instantiate(cfg, ctx) {
       const cx = ctx.board.widthMm / 2;
+      const useUsbData = Boolean(cfg.usbData || ctx.hasUsbMcu);
       const parts = [
         {
           ref: "J1",
@@ -27,7 +28,11 @@ export const BLOCK_REGISTRY = {
           pins: {
             A1B12: "GND", B1A12: "GND", A4B9: "VBUS_5V", B4A9: "VBUS_5V",
             A5: "CC1", B5: "CC2", "1": "GND", "2": "GND", "3": "GND", "4": "GND",
-            A6: "NC", A7: "NC", B6: "NC", B7: "NC", A8: "NC", B8: "NC"
+            A6: useUsbData ? "USB_DP" : "NC",
+            B6: useUsbData ? "USB_DP" : "NC",
+            A7: useUsbData ? "USB_DN" : "NC",
+            B7: useUsbData ? "USB_DN" : "NC",
+            A8: "NC", B8: "NC"
           }
         },
         { ref: "R1", part: VERIFIED_PARTS.R_5K1_0603, kind: "res", xMm: cx - 7.5, yMm: 9.5, angle: 90, pins: { "1": "CC1", "2": "GND" } },
@@ -58,7 +63,7 @@ export const BLOCK_REGISTRY = {
     requires: [{ rail: "VBUS_5V", currentMa: 5 }],
     zone: "power-strip",
     instantiate(cfg, ctx) {
-      const x0 = Math.max(10, ctx.board.widthMm - 11.0);
+      const x0 = Math.max(12, ctx.board.widthMm - 9.0);
       const y0 = 15.0;
       return {
         blockTitle: "3.3V LDO REGULATOR",
@@ -74,8 +79,8 @@ export const BLOCK_REGISTRY = {
             angle: 0,
             pins: { "1": "GND", "2": "VCC_3V3", "3": "VBUS_5V", "4": "VCC_3V3" }
           },
-          { ref: "C_LDO_IN", part: VERIFIED_PARTS.C_10U_0603, kind: "cap", xMm: x0 - 4.5, yMm: y0 - 1.5, angle: 90, pins: { "1": "VBUS_5V", "2": "GND" } },
-          { ref: "C_LDO_OUT", part: VERIFIED_PARTS.C_10U_0603, kind: "cap", xMm: x0 - 4.5, yMm: y0 + 2.0, angle: 90, pins: { "1": "VCC_3V3", "2": "GND" } }
+          { ref: "C_LDO_IN", part: VERIFIED_PARTS.C_10U_0603, kind: "cap", xMm: x0 - 7.0, yMm: y0 - 2.0, angle: 90, pins: { "1": "VBUS_5V", "2": "GND" } },
+          { ref: "C_LDO_OUT", part: VERIFIED_PARTS.C_10U_0603, kind: "cap", xMm: x0 - 7.0, yMm: y0 + 3.0, angle: 90, pins: { "1": "VCC_3V3", "2": "GND" } }
         ]
       };
     }
@@ -118,6 +123,79 @@ export const BLOCK_REGISTRY = {
             footprint: { name: "TOUCH_PAD_10MM", designator: "TP", pads: [[1, 0, 0, 260, 260]], outline: [-150, -150, 150, 150] },
             pins: { "1": "TOUCH_PAD" }
           }
+        ]
+      };
+    }
+  },
+
+  "mcu-esp32s3-mini": {
+    id: "mcu-esp32s3-mini",
+    title: "ESP32-S3-WROOM-1-N16R8 原生 USB HID 邮票孔模组 (C2913202)",
+    category: "mcu",
+    provides: {
+      mcu: "ESP32-S3",
+      nativeUsbHid: true,
+      strappingPins: ["GPIO0", "GPIO3", "GPIO45", "GPIO46"],
+      freeGpios: ["GPIO4", "GPIO5", "GPIO6", "GPIO7", "GPIO10", "GPIO11", "GPIO12", "GPIO13", "GPIO14", "GPIO15"],
+      i2cDefault: { sda: "GPIO8", scl: "GPIO9" }
+    },
+    requires: [{ rail: "VCC_3V3", currentMa: 150 }],
+    zone: "control-strip",
+    instantiate(cfg, ctx) {
+      const cx = ctx.board.widthMm / 2;
+      const y = 23.0;
+
+      // Exact official 41-pin map verified live via `eda.js pins --lcsc C2913202` (1.27mm castellated)
+      const pins = {
+        "1": "GND",
+        "2": "VCC_3V3",
+        "3": "EN_RST",
+        "4": ctx.pinNet("GPIO4", "NC"),
+        "5": ctx.pinNet("GPIO5", "NC"),
+        "6": ctx.pinNet("GPIO6", "NC"),
+        "7": ctx.pinNet("GPIO7", "NC"),
+        "8": ctx.pinNet("GPIO15", "NC"),
+        "9": "NC", "10": "NC", "11": "NC",
+        "12": ctx.pinNet("GPIO8", "NC"),
+        "13": "USB_DN", // Native USB OTG D- (IO19)
+        "14": "USB_DP", // Native USB OTG D+ (IO20)
+        "15": "NC", "16": "NC",
+        "17": ctx.pinNet("GPIO9", "NC"),
+        "18": ctx.pinNet("GPIO10", "NC"),
+        "19": ctx.pinNet("GPIO11", "NC"),
+        "20": ctx.pinNet("GPIO12", "NC"),
+        "21": ctx.pinNet("GPIO13", "NC"),
+        "22": ctx.pinNet("GPIO14", "NC"),
+        "23": "NC", "24": "NC", "25": "NC", "26": "NC",
+        "27": "BOOT_BTN", // IO0
+        "28": "NC", "29": "NC", "30": "NC", "31": "NC", "32": "NC",
+        "33": "NC", "34": "NC", "35": "NC", "36": "NC", "37": "NC",
+        "38": "NC", "39": "NC",
+        "40": "GND",
+        "41": "GND"
+      };
+
+      return {
+        blockTitle: "ESP32-S3-WROOM-1-N16R8 NATIVE USB HID MCU",
+        currentMa: { VCC_3V3: 150 },
+        enclosureFeatures: [],
+        parts: [
+          {
+            ref: "U_MCU",
+            part: { lcsc: "C2913202", name: "ESP32-S3-WROOM-1-N16R8", value: "ESP32-S3-WROOM-1", footprint: "WIRELM-SMD_ESP32-S3-WROOM-1", jlcpcbClass: "Extended Part", role: "ESP32-S3 16MB/8MB Native USB HID MCU" },
+            kind: "ic",
+            xMm: cx,
+            yMm: y,
+            angle: 0,
+            locked: true,
+            pins
+          },
+          { ref: "R_EN", part: VERIFIED_PARTS.R_10K_0603, kind: "res", xMm: cx - 15.0, yMm: y + 3.0, angle: 90, pins: { "1": "VCC_3V3", "2": "EN_RST" } },
+          { ref: "C_EN", part: VERIFIED_PARTS.C_100N_0603, kind: "cap", xMm: cx - 18.0, yMm: y + 3.0, angle: 90, pins: { "1": "EN_RST", "2": "GND" } },
+          { ref: "C_MCU1", part: VERIFIED_PARTS.C_10U_0603, kind: "cap", xMm: cx - 15.0, yMm: y - 3.5, angle: 90, pins: { "1": "VCC_3V3", "2": "GND" } },
+          { ref: "C_MCU2", part: VERIFIED_PARTS.C_100N_0603, kind: "cap", xMm: cx - 18.0, yMm: y - 3.5, angle: 90, pins: { "1": "VCC_3V3", "2": "GND" } },
+          { ref: "SW_RST", part: VERIFIED_PARTS.SW_TACT_5X5, kind: "ic", xMm: 9.5, yMm: 15.0, angle: 0, pins: { "1": "EN_RST", "2": "EN_RST", "3": "GND", "4": "GND" } },
+          { ref: "SW_BOOT", part: VERIFIED_PARTS.SW_TACT_5X5, kind: "ic", xMm: 9.5, yMm: 24.0, angle: 0, pins: { "1": "BOOT_BTN", "2": "BOOT_BTN", "3": "GND", "4": "GND" } }
         ]
       };
     }
@@ -199,14 +277,15 @@ export const BLOCK_REGISTRY = {
     instantiate(cfg, ctx) {
       const cx = ctx.board.widthMm / 2;
       const ctrlNet = ctx.resolveControlNet("CTRL_OUT");
+      const baseX = ctx.hasUsbMcu ? cx + 19.0 : cx + 6.5;
       return {
         blockTitle: "AO3400A MOSFET DRIVER",
         currentMa: { VBUS_5V: 0.5 },
         enclosureFeatures: [],
         parts: [
-          { ref: "Q1", part: VERIFIED_PARTS.MOSFET_AO3400A, kind: "ic", xMm: cx + 6.5, yMm: 15.0, angle: 0, pins: { "1": "MOS_GATE", "2": "GND", "3": "LED_K" } },
-          { ref: "R4", part: VERIFIED_PARTS.R_100_0603, kind: "res", xMm: cx + 2.5, yMm: 14.5, angle: 90, pins: { "1": ctrlNet, "2": "MOS_GATE" } },
-          { ref: "R5", part: VERIFIED_PARTS.R_10K_0603, kind: "res", xMm: cx + 11.5, yMm: 15.0, angle: 90, pins: { "1": "MOS_GATE", "2": "GND" } }
+          { ref: "Q1", part: VERIFIED_PARTS.MOSFET_AO3400A, kind: "ic", xMm: baseX, yMm: 15.0, angle: 0, pins: { "1": "MOS_GATE", "2": "GND", "3": "LED_K" } },
+          { ref: "R4", part: VERIFIED_PARTS.R_100_0603, kind: "res", xMm: baseX - 4.0, yMm: 14.5, angle: 90, pins: { "1": ctrlNet, "2": "MOS_GATE" } },
+          { ref: "R5", part: VERIFIED_PARTS.R_10K_0603, kind: "res", xMm: baseX + 4.5, yMm: 15.0, angle: 90, pins: { "1": "MOS_GATE", "2": "GND" } }
         ]
       };
     }
@@ -230,12 +309,23 @@ export const BLOCK_REGISTRY = {
 
       const parts = [];
       for (let i = 0; i < count; i++) {
-        const theta = Math.PI / 2 + (2 * Math.PI * i) / count;
-        const lx = cx + rLed * Math.cos(theta);
-        const ly = ringCenterY + rLed * Math.sin(theta);
-        const rx = cx + rRes * Math.cos(theta);
-        const ry = ringCenterY + rRes * Math.sin(theta);
-        const snapDeg = (Math.round(((theta * 180) / Math.PI) / 90) * 90) % 360;
+        let lx, ly, rx, ry, snapDeg;
+        if (count === 2 && ctx.hasUsbMcu) {
+          // Flank the ESP32-S3 module symmetrically on left & right
+          const sign = i === 0 ? -1 : 1;
+          lx = cx + sign * 25.0;
+          ly = 31.0;
+          rx = cx + sign * 25.0;
+          ry = 27.0;
+          snapDeg = 0;
+        } else {
+          const theta = Math.PI / 2 + (2 * Math.PI * i) / count;
+          lx = cx + rLed * Math.cos(theta);
+          ly = ringCenterY + rLed * Math.sin(theta);
+          rx = cx + rRes * Math.cos(theta);
+          ry = ringCenterY + rRes * Math.sin(theta);
+          snapDeg = (Math.round(((theta * 180) / Math.PI) / 90) * 90) % 360;
+        }
 
         parts.push(
           { ref: `R_LED${i + 1}`, part: resChoice.part, kind: "res", xMm: rx, yMm: ry, angle: snapDeg, pins: { "1": "VBUS_5V", "2": `LED${i + 1}_A` } },
@@ -264,9 +354,9 @@ export const BLOCK_REGISTRY = {
       const count = Math.max(1, Math.min(4, cfg.count || 1));
       const parts = [];
       const features = [];
-      const spacing = 10.0;
+      const spacing = cfg.spacingMm || (count === 4 && ctx.board.widthMm >= 65 ? 14.0 : 10.0);
       const startX = ctx.board.widthMm / 2 - ((count - 1) * spacing) / 2;
-      const y = ctx.board.heightMm - 9.0;
+      const y = cfg.yMm || (ctx.board.heightMm - 10.5);
 
       for (let i = 0; i < count; i++) {
         const x = startX + i * spacing;
@@ -281,7 +371,7 @@ export const BLOCK_REGISTRY = {
           locked: true,
           pins: { "1": net, "2": net, "3": "GND", "4": "GND" }
         });
-        features.push({ type: "button-hole", xMm: x, yMm: y, diameterMm: 4.0 });
+        features.push({ type: "button-hole", ref: `SW${i + 1}`, xMm: Number(x.toFixed(2)), yMm: Number(y.toFixed(2)), widthMm: 9.4, heightMm: 9.4 });
       }
       return {
         blockTitle: "TACTILE BUTTONS",
