@@ -41,114 +41,51 @@ function runNode(scriptRel, args, timeoutMs = 120000) {
 }
 
 /**
- * Build Pass-1 design.json (circuit + schematic block placement + PCB mechanical placement
- * including real M2 mounting holes aligned 1:1 with the Bambu enclosure standoffs).
+ * Universal block-graph -> design.json compiler.
+ * Zero hardcoded templates: consumes any combination of blocks resolved by graph-compiler.js.
  */
 function buildBaseDesign(solved) {
   const parts = [];
   const schPlace = {};
   const pcbPlace = {};
 
-  const powerY = 900;
-  const ctrlY = 550;
-  const ledY = 250;
+  // Organize schematic into clean horizontal rows by schBlock
+  const compByRef = new Map(solved.components.map((c) => [c.ref, c]));
+  const rowStepY = 260;
+  const startY = 1000;
 
-  let powerIdx = 0;
-  let ctrlIdx = 0;
-  let ledIdx = 0;
-
-  const ledCount = solved.electrical.ledCount;
-  const partPins = {
-    J1: {
-      A1B12: "GND",
-      B1A12: "GND",
-      A4B9: "VBUS_5V",
-      B4A9: "VBUS_5V",
-      A5: "CC1",
-      B5: "CC2",
-      "1": "GND",
-      "2": "GND",
-      "3": "GND",
-      "4": "GND",
-      A6: "NC",
-      A7: "NC",
-      B6: "NC",
-      B7: "NC",
-      A8: "NC",
-      B8: "NC"
-    },
-    R1: { "1": "CC1", "2": "GND" },
-    R2: { "1": "CC2", "2": "GND" },
-    C1: { "1": "VBUS_5V", "2": "GND" },
-    C2: { "1": "VBUS_5V", "2": "GND" },
-    R3: { "1": "VBUS_5V", "2": "PWR_LED_A" },
-    D_PWR: { "1": "PWR_LED_A", "2": "GND" },
-    U1: {
-      "1": "TOUCH_OUT",
-      "2": "GND",
-      "3": "TOUCH_PAD",
-      "4": "GND",
-      "5": "VBUS_5V",
-      "6": "VBUS_5V"
-    },
-    C3: { "1": "VBUS_5V", "2": "GND" },
-    R4: { "1": "TOUCH_OUT", "2": "MOS_GATE" },
-    R5: { "1": "MOS_GATE", "2": "GND" },
-    Q1: { "1": "MOS_GATE", "2": "GND", "3": "LED_K" }
-  };
-
-  for (let i = 1; i <= ledCount; i++) {
-    partPins[`R_LED${i}`] = { "1": "VBUS_5V", "2": `LED${i}_A` };
-    partPins[`D${i}`] = { "1": `LED${i}_A`, "2": "LED_K" };
-  }
+  solved.schBlocks.forEach((blk, rowIdx) => {
+    const y = startY - rowIdx * rowStepY;
+    blk.parts.forEach((ref, colIdx) => {
+      const c = compByRef.get(ref);
+      if (!c) return;
+      schPlace[ref] = [200 + colIdx * 230, y, 0];
+    });
+  });
 
   for (const c of solved.components) {
-    const pins = partPins[c.ref];
-    if (!pins) continue;
-
-    if (c.ref === "J1" || c.ref === "U1" || c.ref === "Q1") {
-      parts.push({ id: c.ref, ic: c.name, lcsc: c.lcsc, value: c.value, pins });
-    } else if (c.ref.startsWith("R")) {
-      parts.push({ id: c.ref, symbol: "RES", footprint: "R0603", value: c.value, lcsc: c.lcsc, pins });
-    } else if (c.ref.startsWith("C")) {
-      parts.push({ id: c.ref, symbol: "CAP", footprint: "C0603", value: c.value, lcsc: c.lcsc, pins });
-    } else if (c.ref.startsWith("D")) {
-      parts.push({ id: c.ref, symbol: "LED", footprint: "LED0603", value: c.value, lcsc: c.lcsc, polarity: { "1": "+", "2": "-" }, pins });
-    }
-
-    if (c.block === "power") {
-      schPlace[c.ref] = [200 + powerIdx * 220, powerY, 0];
-      powerIdx++;
-    } else if (c.block === "control" || c.block === "driver") {
-      schPlace[c.ref] = [220 + ctrlIdx * 240, ctrlY, 0];
-      ctrlIdx++;
-    } else {
-      const pairIdx = Math.floor(ledIdx / 2);
-      const isLed = c.ref.startsWith("D");
-      schPlace[c.ref] = [180 + pairIdx * 220, isLed ? ledY - 120 : ledY, 0];
-      ledIdx++;
+    if (c.kind === "ic") {
+      parts.push({ id: c.ref, ic: c.name, lcsc: c.lcsc, value: c.value, pins: c.pins });
+    } else if (c.kind === "res") {
+      parts.push({ id: c.ref, symbol: "RES", footprint: "R0603", value: c.value, lcsc: c.lcsc, pins: c.pins });
+    } else if (c.kind === "cap") {
+      parts.push({ id: c.ref, symbol: "CAP", footprint: "C0603", value: c.value, lcsc: c.lcsc, pins: c.pins });
+    } else if (c.kind === "led") {
+      parts.push({ id: c.ref, symbol: "LED", footprint: "LED0603", value: c.value, lcsc: c.lcsc, polarity: { "1": "+", "2": "-" }, pins: c.pins });
+    } else if (c.kind === "custom") {
+      parts.push({ id: c.ref, symbol: c.symbol, footprint: c.customFootprint, value: c.value, lcsc: c.virtual ? undefined : c.lcsc, pins: c.pins });
     }
 
     pcbPlace[c.ref] = [Math.round(c.pcb.xMil), Math.round(c.pcb.yMil), c.pcb.angle];
   }
 
-  // Dedicated capacitive touch pad centered in LED ring
-  parts.push({
-    id: "TP1",
-    symbol: { name: "TOUCH_PAD_1P", designator: "TP", pitch: 20, pins: ["1:TOUCH"] },
-    footprint: { name: "TOUCH_PAD_10MM", designator: "TP", pads: [[1, 0, 0, 260, 260]], outline: [-150, -150, 150, 150] },
-    value: "TOUCH_PAD",
-    pins: { "1": "TOUCH_PAD" }
-  });
-  schPlace.TP1 = [220 + ctrlIdx * 240, ctrlY, 0];
-  pcbPlace.TP1 = [Math.round(solved.board.widthMil / 2), Math.round(solved.board.ringCenter.yMm * MM_TO_MIL), 0];
-
   // Real M2 mechanical mounting holes (PTH grounded to GND, aligned 1:1 with Bambu STL standoffs)
   const holeRefs = [];
+  const holeRowY = startY - solved.schBlocks.length * rowStepY;
   for (let i = 0; i < (solved.board.mountingHoles || []).length; i++) {
     const mh = solved.board.mountingHoles[i];
-    const drillMil = Math.round(mh.diameterMm * MM_TO_MIL); // 2.2mm -> ~87 mil
-    const padMil = drillMil + 50; // generous 25 mil annular ring
+    const drillMil = Math.round(mh.diameterMm * MM_TO_MIL);
+    const padMil = drillMil + 50;
     const halfBox = Math.round(padMil / 2 + 10);
     parts.push({
       id: mh.id,
@@ -162,15 +99,20 @@ function buildBaseDesign(solved) {
       value: `M2_${mh.diameterMm}mm`,
       pins: { "1": "GND" }
     });
-    schPlace[mh.id] = [200 + i * 160, 50, 0];
+    schPlace[mh.id] = [200 + i * 160, holeRowY, 0];
     pcbPlace[mh.id] = [Math.round(mh.xMm * MM_TO_MIL), Math.round(mh.yMm * MM_TO_MIL), 0];
     holeRefs.push(mh.id);
+  }
+
+  const powers = { VBUS_5V: "up", GND: "down" };
+  if (solved.blocksUsed.includes("ldo-3v3")) {
+    powers.VCC_3V3 = "up";
   }
 
   return {
     name: solved.specId,
     notes: [
-      `Generated by Jambu Hardware Slicer from ${solved.specId}`,
+      `Generated by Jambu Universal Block Graph Compiler (${solved.blocksUsed.join(" + ")})`,
       "Deterministic modular schematic + mechanical-locked PCB + M2 mounting holes + LCEDA CLI auto-route/pour"
     ],
     board: {
@@ -178,14 +120,9 @@ function buildBaseDesign(solved) {
       height: Math.round(solved.board.heightMil),
       layers: solved.board.layers || 2
     },
-    powers: {
-      VBUS_5V: "up",
-      GND: "down"
-    },
+    powers,
     blocks: [
-      { title: "USB-C 5V POWER", parts: solved.components.filter((c) => c.block === "power").map((c) => c.ref) },
-      { title: "TTP223 TOUCH & AO3400A DRIVER", parts: [...solved.components.filter((c) => c.block === "control" || c.block === "driver").map((c) => c.ref), "TP1"] },
-      { title: "LED RING ARRAY", parts: solved.components.filter((c) => c.block === "lighting").map((c) => c.ref) },
+      ...solved.schBlocks,
       ...(holeRefs.length ? [{ title: "MECHANICAL MOUNTING HOLES (M2)", parts: holeRefs }] : [])
     ],
     parts,
@@ -202,7 +139,7 @@ function buildBaseDesign(solved) {
         minDrill: 12,
         minRing: 5,
         minAngle: 45,
-        nets: { VBUS_5V: 20, GND: 20, LED_K: 16 }
+        nets: { VBUS_5V: 20, VCC_3V3: 18, GND: 20, LED_K: 16 }
       }
     }
   };
@@ -256,7 +193,7 @@ function autoWireFromGeometry(design, geom) {
       const sx = Math.round(px + dx);
       const sy = Math.round(py + dy);
 
-      if (net === "VBUS_5V") {
+      if (net === "VBUS_5V" || net === "VCC_3V3") {
         wires.push({ net, points: [[px, py], [sx, sy]], label: false });
         flags.push({ net, at: [sx, sy], kind: "up" });
       } else if (net === "GND") {

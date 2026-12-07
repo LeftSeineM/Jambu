@@ -17,61 +17,60 @@ function loadDotEnv(cwd = process.cwd()) {
   }
 }
 
-const SYSTEM_PROMPT = `You are Jambu, an AI hardware product designer that translates a user's natural-language wish into a strict JSON hardware spec (jambu.spec.json) for a JLCPCB-manufacturable PCB + Bambu Lab 3D-printable enclosure.
+const SYSTEM_PROMPT = `You are Jambu, an AI hardware product designer that translates a user's natural-language wish into a strict JSON hardware spec (jambu.spec.json) using composable JLCPCB Basic-Part circuit blocks.
 
-Return ONLY valid JSON (no markdown fences, no explanation) matching this schema:
-{
-  "schemaVersion": "0.1.0",
-  "id": "short-kebab-case-id",
-  "name": "Chinese or English board title",
-  "wish": "<original user wish>",
-  "template": "touch-nightlight",
-  "board": {
-    "widthMm": 50,
-    "heightMm": 50,
-    "cornerRadiusMm": 5,
-    "thicknessMm": 1.6,
-    "layers": 2,
-    "mountingHoles": { "enabled": true, "diameterMm": 2.2, "insetMm": 4.0 },
-    "silkscreenTitle": "SHORT ASCII TITLE"
-  },
-  "power": { "source": "usb-c-5v", "voltageV": 5.0, "usbEdge": "bottom", "ccPullDown": true, "powerIndicatorLed": true },
-  "control": { "mode": "touch-toggle", "ic": "TTP223", "driver": "AO3400A" },
-  "lighting": { "ledType": "LED_WHITE_0603", "count": 6, "pattern": "ring", "ringRadiusMm": 12.0, "targetCurrentMaPerLed": 10 },
-  "enclosure": { "enabled": true, "printer": "Bambu Lab", "wallThicknessMm": 2.0, "clearanceMm": 0.4, "baseHeightMm": 10.0, "lidHeightMm": 8.0, "usbCutoutWidthMm": 10.0, "usbCutoutHeightMm": 4.2, "diffuserWindow": true }
-}
+Available blocks for spec.blocks:
+- { "id": "usb-c-5v", "powerIndicatorLed": true }
+- { "id": "ldo-3v3" } (auto-injected whenever any 3.3V block is used)
+- { "id": "ttp223-touch" } (pure-hardware capacitive touch toggle switch)
+- { "id": "mcu-esp32c3-min" } (ESP32-C3 Wi-Fi/BLE MCU core, 3.3V, strapping-safe auto pinout)
+- { "id": "mosfet-driver" } (AO3400A low-side driver, auto-injected when led-ring is used)
+- { "id": "led-ring", "count": 6, "ledType": "LED_WHITE_0603"|"LED_RED_0603", "targetCurrentMaPerLed": 10 }
+- { "id": "tact-button", "count": 2 } (1~4 tactile switches on top edge)
+- { "id": "i2c-oled-header" } (0.96" I2C OLED 4-pin header with pull-ups)
 
-Rules:
-- widthMm and heightMm MUST be between 45 and 100.
-- lighting.count MUST be between 1 and 12.
-- lighting.ledType: "LED_WHITE_0603" (default warm/white) or "LED_RED_0603" (red mood light).
-- Keep ringRadiusMm <= min(widthMm, heightMm) * 0.28 so LEDs never collide with mounting holes or board edge.`;
+Return ONLY valid JSON (no markdown fences) with schemaVersion, id, name, wish, blocks, board (widthMm 45..100, heightMm 45..100, cornerRadiusMm, thicknessMm: 1.6, layers: 2, mountingHoles, silkscreenTitle), enclosure.`;
 
 /**
- * Deterministic fallback parser when no LLM API key is configured.
- * Parses dimensions (e.g. 60x60mm), LED count (e.g. 8颗), color (红/白), and silkscreen text.
+ * Deterministic composable NL parser when no LLM API key is configured.
+ * Freely composes blocks from Chinese/English wish text; graph-compiler auto-injects LDO/MOSFET.
  */
 function deterministicWishParse(wishText) {
   const dimMatch = wishText.match(/(\d{2,3})\s*[xX×*]\s*(\d{2,3})\s*(?:mm|毫米)?/);
-  const widthMm = dimMatch ? Math.min(100, Math.max(45, Number(dimMatch[1]))) : 50;
-  const heightMm = dimMatch ? Math.min(100, Math.max(45, Number(dimMatch[2]))) : 50;
+  const widthMm = dimMatch ? Math.min(100, Math.max(45, Number(dimMatch[1]))) : 55;
+  const heightMm = dimMatch ? Math.min(100, Math.max(45, Number(dimMatch[2]))) : 55;
 
+  const blocks = [{ id: "usb-c-5v", powerIndicatorLed: true }];
+  const wantsMcu = /esp32|mcu|主控|单片机|wifi|蓝牙|智能|屏幕|oled|按键|按钮|宏键盘/i.test(wishText);
+  const wantsTouch = /触摸|touch|ttp223/i.test(wishText);
+  const wantsOled = /oled|屏幕|显示/i.test(wishText);
+  const btnMatch = wishText.match(/(\d)\s*(?:个|颗|键)?\s*(?:按键|按钮|键|button)/i);
+  const wantsBtn = Boolean(btnMatch) || /按键|按钮|宏键盘/i.test(wishText);
   const ledMatch = wishText.match(/(\d{1,2})\s*(?:颗|个|只|pcs?)?\s*(?:白光|红光|暖白|呼吸|氛围)?\s*(?:LED|led|灯珠|灯)/i);
-  const count = ledMatch ? Math.min(12, Math.max(1, Number(ledMatch[1]))) : 6;
+  const wantsLed = Boolean(ledMatch) || /夜灯|氛围灯|灯|led/i.test(wishText);
 
-  const isRed = /红光|红色|red/i.test(wishText);
-  const ledType = isRed ? "LED_RED_0603" : "LED_WHITE_0603";
+  if (wantsMcu) blocks.push({ id: "mcu-esp32c3-min" });
+  if (wantsTouch && !wantsMcu) blocks.push({ id: "ttp223-touch" });
+  if (wantsOled) blocks.push({ id: "i2c-oled-header" });
+  if (wantsBtn) blocks.push({ id: "tact-button", count: btnMatch ? Math.min(4, Math.max(1, Number(btnMatch[1]))) : 2 });
+  if (wantsLed || blocks.length === 1) {
+    const count = ledMatch ? Math.min(12, Math.max(1, Number(ledMatch[1]))) : 6;
+    const ledType = /红光|红色|red/i.test(wishText) ? "LED_RED_0603" : "LED_WHITE_0603";
+    if (!wantsMcu && !wantsTouch) blocks.push({ id: "ttp223-touch" });
+    blocks.push({ id: "led-ring", count, ledType, targetCurrentMaPerLed: 10 });
+  }
 
   const silkMatch = wishText.match(/(?:印上?|丝印|文字|刻字)[:：\s“"']*([A-Za-z0-9 _\-]{2,24})/);
-  const silkscreenTitle = silkMatch ? silkMatch[1].trim().toUpperCase() : "JAMBU WISH v1";
+  const silkscreenTitle = silkMatch ? silkMatch[1].trim().toUpperCase() : "JAMBU BOARD v1";
+  const tag = blocks.map((b) => b.id.split("-")[0]).slice(0, 3).join("-");
+  const id = `wish-${tag}-${widthMm}x${heightMm}`;
 
-  const id = `wish-${widthMm}x${heightMm}-${count}led`;
   return {
     schemaVersion: "0.1.0",
     id,
-    name: `Jambu 定制触摸氛围灯 (${widthMm}×${heightMm}mm · ${count}灯)`,
+    name: `Jambu 自由组合硬件 (${blocks.map((b) => b.id).join(" + ")})`,
     wish: wishText,
-    template: "touch-nightlight",
+    blocks,
     board: {
       widthMm,
       heightMm,
@@ -80,15 +79,6 @@ function deterministicWishParse(wishText) {
       layers: 2,
       mountingHoles: { enabled: true, diameterMm: 2.2, insetMm: 4.0 },
       silkscreenTitle
-    },
-    power: { source: "usb-c-5v", voltageV: 5.0, usbEdge: "bottom", ccPullDown: true, powerIndicatorLed: true },
-    control: { mode: "touch-toggle", ic: "TTP223", driver: "AO3400A" },
-    lighting: {
-      ledType,
-      count,
-      pattern: "ring",
-      ringRadiusMm: Number(Math.min(16, Math.max(10, Math.min(widthMm, heightMm) * 0.24)).toFixed(1)),
-      targetCurrentMaPerLed: 10
     },
     enclosure: {
       enabled: true,
@@ -99,7 +89,7 @@ function deterministicWishParse(wishText) {
       lidHeightMm: 8.0,
       usbCutoutWidthMm: 10.0,
       usbCutoutHeightMm: 4.2,
-      diffuserWindow: true
+      diffuserWindow: wantsLed
     }
   };
 }

@@ -5,8 +5,9 @@ import { doctor, liveVerifyBomParts } from "./eda/lceda-bridge.js";
 import { buildRealEprj3Project } from "./eda/eprj3-compiler.js";
 import { validateAndNormalizeSpec } from "./spec/validator.js";
 import { wishToSpec } from "./wish/wish-to-spec.js";
-import { solveTouchNightlight } from "./solver/nightlight-solver.js";
+import { compileBlockGraph } from "./solver/graph-compiler.js";
 import { generateEnclosureStls } from "./enclosure/stl-generator.js";
+import { generateFirmware } from "./firmware/firmware-generator.js";
 import { generateSliceReportHtml } from "./report/html-report.js";
 
 function parseArgs(argv) {
@@ -41,16 +42,19 @@ function runSlicePipeline(rawSpec, outDir, opts = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, "jambu.spec.json"), JSON.stringify(spec, null, 2), "utf-8");
 
-  console.log(`[Jambu] 1/5 电气与机械约束求解: ${spec.name} ...`);
-  const solved = solveTouchNightlight(spec);
+  console.log(`[Jambu] 1/6 通用积木图谱编译与约束求解: ${spec.name} ...`);
+  const solved = compileBlockGraph(spec);
   fs.writeFileSync(path.join(outDir, "solved-design.json"), JSON.stringify(solved, null, 2), "utf-8");
 
-  console.log(`[Jambu] 2/5 通过嘉立创EDA CLI 实时核验立创基础库 BOM (${solved.bom.length} 种料) ...`);
+  console.log(`[Jambu] 2/6 通过嘉立创EDA CLI 实时核验立创基础库 BOM (${solved.bom.length} 种料) ...`);
   const liveBom = liveVerifyBomParts(solved);
   fs.writeFileSync(path.join(outDir, "bom-audit.json"), JSON.stringify(liveBom, null, 2), "utf-8");
 
-  console.log(`[Jambu] 3/5 生成同源拓竹 3D 打印外壳 STL ...`);
+  console.log(`[Jambu] 3/6 生成同源拓竹 3D 打印外壳 STL ...`);
   const enclosure = generateEnclosureStls(solved, spec.enclosure || {}, path.join(outDir, "enclosure"));
+
+  console.log(`[Jambu] 4/6 生成同源上电自检固件 (${solved.hasMcu ? "ESP32-C3 Arduino" : "纯硬件免固件"}) ...`);
+  const firmware = generateFirmware(solved, path.join(outDir, "firmware"));
 
   let edaBuild;
   if (opts["skip-eda"]) {
@@ -64,12 +68,12 @@ function runSlicePipeline(rawSpec, outDir, opts = {}) {
       stepsLog: []
     };
   } else {
-    console.log(`[Jambu] 4/5 驱动嘉立创EDA CLI 构建真实 .eprj3 + M2孔 + 自动布线 + 铺铜 + 自愈DRC + 制造包导出 ...`);
+    console.log(`[Jambu] 5/6 驱动嘉立创EDA CLI 构建真实 .eprj3 + M2孔 + 自动布线 + 铺铜 + 自愈DRC + 制造包导出 ...`);
     edaBuild = buildRealEprj3Project(solved, outDir);
     fs.writeFileSync(path.join(outDir, "eda-build.json"), JSON.stringify(edaBuild, null, 2), "utf-8");
   }
 
-  console.log(`[Jambu] 5/5 生成单文件交互式硬件切片报告 ...`);
+  console.log(`[Jambu] 6/6 生成单文件交互式硬件切片报告 ...`);
   const reportPath = generateSliceReportHtml(
     solved,
     liveBom,
@@ -81,9 +85,13 @@ function runSlicePipeline(rawSpec, outDir, opts = {}) {
   return {
     ok: true,
     specId: solved.specId,
+    blocksUsed: solved.blocksUsed,
+    autoInjected: solved.autoInjected,
     constraintsPassed: solved.allConstraintsPassed,
     bomStats: solved.bomStats,
     liveBomVerified: liveBom.verified,
+    firmwareMode: firmware.mode,
+    firmwareFiles: firmware.files,
     edaBuildOk: edaBuild.ok,
     edaSummary: edaBuild.summary,
     drcViolations: edaBuild.drcResult?.violationCount ?? null,
