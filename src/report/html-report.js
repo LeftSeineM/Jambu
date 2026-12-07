@@ -218,16 +218,20 @@ export function generateSliceReportHtml(solved, liveBom, enclosure, edaBuild, ou
     </table>
     <div class="artifacts">
       <div class="art">
-        <h3>1. 嘉立创 EDA 工程与制造包</h3>
-        <p>${edaBuild?.projectDir || "eprj3/ (就绪)"}</p>
+        <h3>1. 嘉立创制造包 (可直接下单)</h3>
+        <p>${
+          (edaBuild?.manufactureFiles || []).length
+            ? edaBuild.manufactureFiles.map((f) => `${f.name} (${(f.bytes / 1024).toFixed(1)} KB)`).join("<br/>")
+            : edaBuild?.projectDir || "eprj3/"
+        }</p>
       </div>
       <div class="art">
         <h3>2. 拓竹 3D 打印外壳 (STL)</h3>
-        <p>${enclosure.files.map((f) => `${f.name} (${f.triangles} tris)`).join("<br/>")}</p>
+        <p>${enclosure.files.map((f) => `${f.name} (${f.triangles} tris · ${(f.bytes / 1024).toFixed(1)} KB)`).join("<br/>")}</p>
       </div>
       <div class="art">
-        <h3>3. 规格单与网表快照</h3>
-        <p>solved-design.json (机电软单一真相源)</p>
+        <h3>3. 自愈与切片元数据</h3>
+        <p>Client PCB DRC 违例: <b>${edaBuild?.drcResult?.violationCount ?? "-"}</b><br/>自动修复次数: <b>${(edaBuild?.healLog || []).length}</b><br/>单一真相源: <code>solved-design.json</code></p>
       </div>
     </div>
   </div>

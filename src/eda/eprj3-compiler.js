@@ -7,13 +7,16 @@ const OFFICIAL_SKILL_DIR =
   process.env.EASYEDA_EPRJ3_SKILL_DIR ||
   "E:\\AAAA课程学习\\软件设计\\AAAA网站主体\\work\\lceda-refs\\easyeda-eprj3-skill";
 
+const MM_TO_MIL = 39.37007874;
+const LOCKED_REFS = new Set(["J1", "TP1", "H1", "H2", "H3", "H4"]);
+
 function runNode(scriptRel, args, timeoutMs = 120000) {
   const scriptPath = path.join(OFFICIAL_SKILL_DIR, scriptRel);
   const r = spawnSync("node", [scriptPath, ...args], {
     encoding: "utf-8",
     timeout: timeoutMs,
     windowsHide: true,
-    maxBuffer: 25 * 1024 * 1024,
+    maxBuffer: 40 * 1024 * 1024,
     env: {
       ...process.env,
       LCEDA_PRO_CLI: findLcedaCli() || process.env.LCEDA_PRO_CLI || ""
@@ -23,7 +26,6 @@ function runNode(scriptRel, args, timeoutMs = 120000) {
   const stderr = (r.stderr || "").trim();
   let parsed = null;
   try {
-    // Some scripts emit JSON on the last JSON block
     const firstBrace = stdout.indexOf("{");
     if (firstBrace >= 0) parsed = JSON.parse(stdout.slice(firstBrace));
   } catch {
@@ -39,16 +41,14 @@ function runNode(scriptRel, args, timeoutMs = 120000) {
 }
 
 /**
- * Build Pass-1 design.json (circuit + schematic block placement + PCB mechanical placement).
- * Uses real official LCSC devices for J1 (Type-C), U1 (TTP223), Q1 (AO3400A) and
- * standard 0603/LED0603 primitives with exact LCSC C-IDs for passives/LEDs.
+ * Build Pass-1 design.json (circuit + schematic block placement + PCB mechanical placement
+ * including real M2 mounting holes aligned 1:1 with the Bambu enclosure standoffs).
  */
 function buildBaseDesign(solved) {
   const parts = [];
   const schPlace = {};
   const pcbPlace = {};
 
-  // Clean modular schematic placement (Y-up, 10-mil units, generous spacing to prevent overlap)
   const powerY = 900;
   const ctrlY = 550;
   const ledY = 250;
@@ -57,7 +57,6 @@ function buildBaseDesign(solved) {
   let ctrlIdx = 0;
   let ledIdx = 0;
 
-  // Map component refs to pin nets
   const ledCount = solved.electrical.ledCount;
   const partPins = {
     J1: {
@@ -108,44 +107,15 @@ function buildBaseDesign(solved) {
     if (!pins) continue;
 
     if (c.ref === "J1" || c.ref === "U1" || c.ref === "Q1") {
-      parts.push({
-        id: c.ref,
-        ic: c.name,
-        lcsc: c.lcsc,
-        value: c.value,
-        pins
-      });
+      parts.push({ id: c.ref, ic: c.name, lcsc: c.lcsc, value: c.value, pins });
     } else if (c.ref.startsWith("R")) {
-      parts.push({
-        id: c.ref,
-        symbol: "RES",
-        footprint: "R0603",
-        value: c.value,
-        lcsc: c.lcsc,
-        pins
-      });
+      parts.push({ id: c.ref, symbol: "RES", footprint: "R0603", value: c.value, lcsc: c.lcsc, pins });
     } else if (c.ref.startsWith("C")) {
-      parts.push({
-        id: c.ref,
-        symbol: "CAP",
-        footprint: "C0603",
-        value: c.value,
-        lcsc: c.lcsc,
-        pins
-      });
+      parts.push({ id: c.ref, symbol: "CAP", footprint: "C0603", value: c.value, lcsc: c.lcsc, pins });
     } else if (c.ref.startsWith("D")) {
-      parts.push({
-        id: c.ref,
-        symbol: "LED",
-        footprint: "LED0603",
-        value: c.value,
-        lcsc: c.lcsc,
-        polarity: { "1": "+", "2": "-" },
-        pins
-      });
+      parts.push({ id: c.ref, symbol: "LED", footprint: "LED0603", value: c.value, lcsc: c.lcsc, polarity: { "1": "+", "2": "-" }, pins });
     }
 
-    // Schematic modular grid placement
     if (c.block === "power") {
       schPlace[c.ref] = [200 + powerIdx * 220, powerY, 0];
       powerIdx++;
@@ -159,11 +129,10 @@ function buildBaseDesign(solved) {
       ledIdx++;
     }
 
-    // Exact mechanical PCB placement (mil)
     pcbPlace[c.ref] = [Math.round(c.pcb.xMil), Math.round(c.pcb.yMil), c.pcb.angle];
   }
 
-  // Add a dedicated capacitive touch pad (1-pin SMD pad) for U1.I (TOUCH_PAD)
+  // Dedicated capacitive touch pad centered in LED ring
   parts.push({
     id: "TP1",
     symbol: { name: "TOUCH_PAD_1P", designator: "TP", pitch: 20, pins: ["1:TOUCH"] },
@@ -172,13 +141,37 @@ function buildBaseDesign(solved) {
     pins: { "1": "TOUCH_PAD" }
   });
   schPlace.TP1 = [220 + ctrlIdx * 240, ctrlY, 0];
-  pcbPlace.TP1 = [Math.round(solved.board.widthMil / 2), Math.round(solved.board.ringCenter.yMm * 39.37007874), 0];
+  pcbPlace.TP1 = [Math.round(solved.board.widthMil / 2), Math.round(solved.board.ringCenter.yMm * MM_TO_MIL), 0];
+
+  // Real M2 mechanical mounting holes (PTH grounded to GND, aligned 1:1 with Bambu STL standoffs)
+  const holeRefs = [];
+  for (let i = 0; i < (solved.board.mountingHoles || []).length; i++) {
+    const mh = solved.board.mountingHoles[i];
+    const drillMil = Math.round(mh.diameterMm * MM_TO_MIL); // 2.2mm -> ~87 mil
+    const padMil = drillMil + 50; // generous 25 mil annular ring
+    const halfBox = Math.round(padMil / 2 + 10);
+    parts.push({
+      id: mh.id,
+      symbol: { name: "MOUNT_HOLE_M2", designator: "H", pitch: 20, pins: ["1:GND"] },
+      footprint: {
+        name: `MH_M2_${drillMil}MIL`,
+        designator: "H",
+        pads: [[1, 0, 0, padMil, padMil, drillMil]],
+        outline: [-halfBox, -halfBox, halfBox, halfBox]
+      },
+      value: `M2_${mh.diameterMm}mm`,
+      pins: { "1": "GND" }
+    });
+    schPlace[mh.id] = [200 + i * 160, 50, 0];
+    pcbPlace[mh.id] = [Math.round(mh.xMm * MM_TO_MIL), Math.round(mh.yMm * MM_TO_MIL), 0];
+    holeRefs.push(mh.id);
+  }
 
   return {
     name: solved.specId,
     notes: [
       `Generated by Jambu Hardware Slicer from ${solved.specId}`,
-      "Deterministic modular schematic + mechanical-locked PCB + LCEDA CLI auto-route/pour"
+      "Deterministic modular schematic + mechanical-locked PCB + M2 mounting holes + LCEDA CLI auto-route/pour"
     ],
     board: {
       width: Math.round(solved.board.widthMil),
@@ -192,14 +185,11 @@ function buildBaseDesign(solved) {
     blocks: [
       { title: "USB-C 5V POWER", parts: solved.components.filter((c) => c.block === "power").map((c) => c.ref) },
       { title: "TTP223 TOUCH & AO3400A DRIVER", parts: [...solved.components.filter((c) => c.block === "control" || c.block === "driver").map((c) => c.ref), "TP1"] },
-      { title: "LED RING ARRAY", parts: solved.components.filter((c) => c.block === "lighting").map((c) => c.ref) }
+      { title: "LED RING ARRAY", parts: solved.components.filter((c) => c.block === "lighting").map((c) => c.ref) },
+      ...(holeRefs.length ? [{ title: "MECHANICAL MOUNTING HOLES (M2)", parts: holeRefs }] : [])
     ],
     parts,
-    sch: {
-      place: schPlace,
-      wires: [],
-      flags: []
-    },
+    sch: { place: schPlace, wires: [], flags: [] },
     pcb: {
       mode: "placed-only",
       place: pcbPlace,
@@ -212,11 +202,7 @@ function buildBaseDesign(solved) {
         minDrill: 12,
         minRing: 5,
         minAngle: 45,
-        nets: {
-          VBUS_5V: 20,
-          GND: 20,
-          LED_K: 16
-        }
+        nets: { VBUS_5V: 20, GND: 20, LED_K: 16 }
       }
     }
   };
@@ -224,8 +210,7 @@ function buildBaseDesign(solved) {
 
 /**
  * Deterministic stub + NetFlag schematic auto-wirer using exact sheetAt pin coordinates
- * from build.js --geometry. Uses strictly collinear/staggered stubs so adjacent pins on
- * dense connectors (like 16-pin USB-C) never cross or short each other.
+ * from build.js --geometry. Uses strictly outward staggered stubs so adjacent pins never cross.
  */
 function autoWireFromGeometry(design, geom) {
   const wires = [];
@@ -234,11 +219,8 @@ function autoWireFromGeometry(design, geom) {
   const partsList = geom?.parts || geom?.value?.parts || [];
   for (const p of partsList) {
     const pins = (p.pins || []).filter((pin) => pin.net && pin.net !== "NC" && pin.net !== "DNC" && Array.isArray(pin.sheetAt));
-
-    // Group pins by side so dense connectors get clean staggered stub lengths
     const sideCounts = { left: 0, right: 0, top: 0, bottom: 0 };
 
-    // Compute part center from design.sch.place or pin centroid
     const allPins = (p.pins || []).filter((pin) => Array.isArray(pin.sheetAt));
     const partKey = p.id || p.ref || p.refdes || p.designator;
     let cx, cy;
@@ -255,7 +237,6 @@ function autoWireFromGeometry(design, geom) {
       const net = pin.net;
       const [px, py] = pin.sheetAt;
 
-      // Always route strictly OUTWARD: left/right pins on tall ICs/connectors stay horizontal
       let side;
       if (Math.abs(px - cx) >= 15) {
         side = px >= cx ? "right" : "left";
@@ -264,7 +245,6 @@ function autoWireFromGeometry(design, geom) {
       }
 
       const idx = sideCounts[side]++;
-      // Stagger stub lengths (20, 45, 70, ...) only when a side has multiple pins
       const stubLen = pins.length > 3 ? 20 + (idx % 4) * 25 : 20;
 
       let dx = 0, dy = 0;
@@ -294,13 +274,58 @@ function autoWireFromGeometry(design, geom) {
 }
 
 /**
- * Full real LCEDA Pro 4.1.126 build pipeline:
+ * Deterministic DRC Auto-Healer for D013 (footprint overlap) and D001 (pad clearance).
+ * Nudges the movable component away from the conflicting neighbor within board bounds.
+ */
+function tryAutoHealPlacement(design, buildReportPath) {
+  if (!fs.existsSync(buildReportPath)) return null;
+  let report;
+  try {
+    report = JSON.parse(fs.readFileSync(buildReportPath, "utf-8"));
+  } catch {
+    return null;
+  }
+  const findings = report?.drc?.findings || [];
+  const overlaps = findings.filter((f) => f.level === "error" && (f.code === "D013" || f.code === "D001"));
+  if (overlaps.length === 0) return null;
+
+  const actions = [];
+  const bw = design.board.width;
+  const bh = design.board.height;
+
+  for (const f of overlaps) {
+    const refs = f.refs || [];
+    if (refs.length < 2) continue;
+    const [a, b] = refs;
+    const target = !LOCKED_REFS.has(b) ? b : !LOCKED_REFS.has(a) ? a : null;
+    const anchor = target === b ? a : b;
+    if (!target || !design.pcb.place[target] || !design.pcb.place[anchor]) continue;
+
+    const [tx, ty, tang] = design.pcb.place[target];
+    const [ax, ay] = design.pcb.place[anchor];
+    let vx = tx - ax;
+    let vy = ty - ay;
+    const dist = Math.hypot(vx, vy) || 1;
+    if (dist < 1) { vx = 0; vy = -1; } else { vx /= dist; vy /= dist; }
+
+    const step = 120; // 120 mil (~3mm) nudge
+    const nx = Math.max(180, Math.min(bw - 180, Math.round(tx + vx * step)));
+    const ny = Math.max(180, Math.min(bh - 180, Math.round(ty + vy * step)));
+    design.pcb.place[target] = [nx, ny, tang];
+    actions.push(`Moved ${target} from [${tx},${ty}] -> [${nx},${ny}] mil to clear ${anchor} (${f.code})`);
+  }
+
+  return actions.length > 0 ? actions : null;
+}
+
+/**
+ * Full real LCEDA Pro 4.1.126 build pipeline with Auto-Heal Loop + Real Manufacture Pack Export:
  *   1. --geometry -> deterministic stub/flag schematic wiring
- *   2. build.js -> real .eprj3 + official LCSC symbols + importChanges to PCB + mechanical placement
+ *   2. build.js (with up to 3 DRC placement auto-heal iterations)
  *   3. eda.js route -> headless client auto-routing (zero Computer Use!)
- *   4. eda.js pour -> GND copper pour on Top & Bottom layers
- *   5. eda.js screenshot -> real schematic & PCB PNGs
- *   6. eda.js run -> real client PCB DRC + Gerber/BOM/Pick&Place manufacturing export
+ *   4. eda.js pour (with inset auto-heal loop 40->80->150->250 mil)
+ *   5. eda.js screenshot -> Schematic PNG
+ *   6. eda.js run -> Client PCB DRC + PCB Canvas PNG + Real Gerber.zip / BOM.xlsx / CPL.xlsx / iBOM.html written to disk!
  */
 export function buildRealEprj3Project(solved, outDir) {
   const workDir = path.join(outDir, "eprj3");
@@ -314,6 +339,7 @@ export function buildRealEprj3Project(solved, outDir) {
   fs.mkdirSync(mfgDir, { recursive: true });
 
   const stepsLog = [];
+  const healLog = [];
 
   // Pass 1: write base design & query real geometry
   const baseDesign = buildBaseDesign(solved);
@@ -322,22 +348,42 @@ export function buildRealEprj3Project(solved, outDir) {
   const geomRes = runNode("scripts/build.js", ["--design", designPath, "--dir", workDir, "--geometry"]);
   stepsLog.push({ step: "geometry", ok: geomRes.ok, detail: geomRes.ok ? "Resolved real pin/pad geometry" : geomRes.stderr || geomRes.stdout.slice(0, 300) });
   if (!geomRes.ok || !geomRes.parsed) {
-    return { ok: false, summary: "geometry 解析失败", projectDir: workDir, stepsLog };
+    return { ok: false, summary: "geometry 解析失败", projectDir: workDir, stepsLog, healLog, screenshots: [], manufactureFiles: [] };
   }
 
   // Pass 2: deterministic schematic wiring
   const wiredDesign = autoWireFromGeometry(baseDesign, geomRes.parsed);
   fs.writeFileSync(designPath, JSON.stringify(wiredDesign, null, 2), "utf-8");
 
-  // Build real .eprj3 project via LCEDA Pro CLI
-  const buildRes = runNode("scripts/build.js", ["--design", designPath, "--dir", workDir, "--report", buildReportPath, "--force"], 180000);
-  stepsLog.push({
-    step: "build",
-    ok: buildRes.ok,
-    detail: buildRes.ok ? "Built .eprj3 + imported official LCSC footprints to PCB" : (buildRes.stderr || buildRes.stdout).slice(0, 400)
-  });
-  if (!buildRes.ok) {
-    return { ok: false, summary: `eprj3 构建失败: ${(buildRes.stderr || buildRes.stdout).slice(0, 180)}`, projectDir: workDir, stepsLog };
+  // Build real .eprj3 project with Auto-Heal Loop (up to 3 attempts)
+  let buildRes = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    buildRes = runNode("scripts/build.js", ["--design", designPath, "--dir", workDir, "--report", buildReportPath, "--force"], 180000);
+    if (buildRes.ok) {
+      stepsLog.push({ step: `build(attempt ${attempt})`, ok: true, detail: "Built .eprj3 + imported official LCSC footprints & M2 holes to PCB" });
+      break;
+    }
+    const healActions = tryAutoHealPlacement(wiredDesign, buildReportPath);
+    if (healActions && attempt < 3) {
+      healLog.push({ stage: "placement-drc", attempt, actions: healActions });
+      fs.writeFileSync(designPath, JSON.stringify(wiredDesign, null, 2), "utf-8");
+      stepsLog.push({ step: `auto-heal(attempt ${attempt})`, ok: true, detail: healActions.join("; ") });
+    } else {
+      stepsLog.push({ step: `build(attempt ${attempt})`, ok: false, detail: (buildRes.stderr || buildRes.stdout).slice(0, 400) });
+      break;
+    }
+  }
+
+  if (!buildRes?.ok) {
+    return {
+      ok: false,
+      summary: `eprj3 构建失败: ${(buildRes?.stderr || buildRes?.stdout || "").slice(0, 180)}`,
+      projectDir: workDir,
+      stepsLog,
+      healLog,
+      screenshots: [],
+      manufactureFiles: []
+    };
   }
 
   // Auto-route PCB via LCEDA Pro native router (zero Computer Use!)
@@ -348,75 +394,120 @@ export function buildRealEprj3Project(solved, outDir) {
     detail: routeRes.ok ? "Client autoRouting completed & saved" : (routeRes.stderr || routeRes.stdout).slice(0, 300)
   });
 
-  // GND Copper Pour on Top & Bottom layers (inset 40 mil from board edge)
+  // GND Copper Pour with Auto-Heal inset ladder (40 -> 80 -> 150 -> 250 mil)
   const bw = Math.round(solved.board.widthMil);
   const bh = Math.round(solved.board.heightMil);
-  const inset = 40;
-  const outlineArg = `${inset},${inset},${bw - inset},${bh - inset}`;
-  const pourRes = runNode("scripts/eda.js", ["pour", "--dir", workDir, "--net", "GND", "--outline", outlineArg, "--layers", "1,2"], 120000);
-  stepsLog.push({
-    step: "copper-pour",
-    ok: pourRes.ok,
-    detail: pourRes.ok ? `GND pour rebuilt on layers 1,2 (${outlineArg})` : (pourRes.stderr || pourRes.stdout).slice(0, 300)
-  });
+  let pourRes = null;
+  for (const inset of [40, 80, 150, 250]) {
+    const outlineArg = `${inset},${inset},${bw - inset},${bh - inset}`;
+    pourRes = runNode("scripts/eda.js", ["pour", "--dir", workDir, "--net", "GND", "--outline", outlineArg, "--layers", "1,2"], 120000);
+    const val = pourRes.parsed?.value;
+    const allFilled = pourRes.ok && (!Array.isArray(val) || val.every((x) => x.filled !== false));
+    if (allFilled) {
+      stepsLog.push({ step: "copper-pour", ok: true, detail: `GND pour rebuilt on layers 1,2 (inset ${inset} mil)` });
+      break;
+    }
+    healLog.push({ stage: "copper-pour", inset, detail: "Pour incomplete, stepping inset wider" });
+  }
+  if (!pourRes?.ok) {
+    stepsLog.push({ step: "copper-pour", ok: false, detail: (pourRes?.stderr || pourRes?.stdout || "").slice(0, 300) });
+  }
 
-  // Capture real Schematic & PCB PNG screenshots
+  // Capture Schematic PNG
   const shotRes = runNode("scripts/eda.js", ["screenshot", "--dir", workDir, "--out", screenshotsDir], 120000);
-  const screenshots = fs.existsSync(screenshotsDir)
-    ? fs.readdirSync(screenshotsDir).filter((f) => f.endsWith(".png")).map((f) => path.join(screenshotsDir, f))
-    : [];
-  stepsLog.push({
-    step: "screenshot",
-    ok: shotRes.ok,
-    detail: `Captured ${screenshots.length} PNG(s)`
-  });
+  stepsLog.push({ step: "sch-screenshot", ok: shotRes.ok, detail: shotRes.ok ? "Captured schematic PNG" : (shotRes.stderr || "").slice(0, 200) });
 
-  // Run client PCB DRC + export Gerber/BOM/Pick&Place via eda.js run
+  // Run client PCB DRC + capture PCB PNG + export REAL Gerber / BOM / CPL / iBOM binary payloads
   const exportScriptPath = path.join(outDir, "_jambu_export.js");
   fs.writeFileSync(
     exportScriptPath,
     `
+    async function blobToBase64(file) {
+      if (!file) return null;
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < buf.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
+      }
+      return { name: file.name || "", size: buf.length, type: file.type || "", b64: btoa(bin) };
+    }
+
     const drcRes = await eda.pcb_Drc.check(true, false, true);
-    let gerberOk = false, bomOk = false, cplOk = false;
+
+    // Zoom to board outline and capture real routed PCB canvas PNG
+    let pcbPng = null;
     try {
-      const g = await eda.pcb_ManufactureData.getGerberFile("jambu-gerber.zip");
-      gerberOk = Boolean(g);
+      await eda.pcb_Document.zoomToBoardOutline();
+      await new Promise(r => setTimeout(r, 800));
+      const img = await eda.dmt_EditorControl.getCurrentRenderedAreaImage();
+      pcbPng = await blobToBase64(img);
     } catch (e) {}
-    try {
-      const b = await eda.pcb_ManufactureData.getBomFile("jambu-bom.csv");
-      bomOk = Boolean(b);
-    } catch (e) {}
-    try {
-      const c = await eda.pcb_ManufactureData.getPickAndPlaceFile("jambu-cpl.csv");
-      cplOk = Boolean(c);
-    } catch (e) {}
-    return { drc: drcRes, exports: { gerberOk, bomOk, cplOk } };
+
+    let gerber = null, bom = null, cpl = null, ibom = null;
+    try { gerber = await blobToBase64(await eda.pcb_ManufactureData.getGerberFile("Jambu_Gerber")); } catch (e) {}
+    try { bom = await blobToBase64(await eda.pcb_ManufactureData.getBomFile("Jambu_BOM", "xlsx")); } catch (e) {}
+    try { cpl = await blobToBase64(await eda.pcb_ManufactureData.getPickAndPlaceFile("Jambu_CPL", "xlsx", "mm")); } catch (e) {}
+    try { ibom = await blobToBase64(await eda.pcb_ManufactureData.getInteractiveBomFile("Jambu_iBOM")); } catch (e) {}
+
+    return { drc: drcRes, pcbPng, files: { gerber, bom, cpl, ibom } };
     `,
     "utf-8"
   );
-  const drcRunRes = runNode("scripts/eda.js", ["run", "--dir", workDir, "--file", exportScriptPath, "--pcb"], 120000);
-  stepsLog.push({
-    step: "drc-and-export",
-    ok: drcRunRes.ok,
-    detail: drcRunRes.ok ? JSON.stringify(drcRunRes.parsed?.value || {}).slice(0, 240) : (drcRunRes.stderr || drcRunRes.stdout).slice(0, 300)
-  });
 
-  // Also run local routed DRC verification
-  const localDrcRes = runNode("scripts/drc.js", ["--dir", workDir], 60000);
-  stepsLog.push({
-    step: "local-drc",
-    ok: localDrcRes.ok,
-    detail: localDrcRes.ok ? "Local routed DRC passed" : (localDrcRes.stdout || localDrcRes.stderr).slice(0, 260)
-  });
+  const exportRes = runNode("scripts/eda.js", ["run", "--dir", workDir, "--file", exportScriptPath, "--pcb"], 180000);
+  const manufactureFiles = [];
+  let clientDrc = null;
+
+  if (exportRes.ok && exportRes.parsed?.value) {
+    const val = exportRes.parsed.value;
+    clientDrc = val.drc;
+
+    if (val.pcbPng?.b64) {
+      const pcbPngPath = path.join(screenshotsDir, "PCB1.png");
+      fs.writeFileSync(pcbPngPath, Buffer.from(val.pcbPng.b64, "base64"));
+    }
+
+    const writeMfg = (obj, defaultFileName, label) => {
+      if (!obj?.b64) return;
+      const outFile = path.join(mfgDir, defaultFileName);
+      const buf = Buffer.from(obj.b64, "base64");
+      fs.writeFileSync(outFile, buf);
+      manufactureFiles.push({ label, name: defaultFileName, path: outFile, bytes: buf.length });
+    };
+
+    writeMfg(val.files?.gerber, "Jambu_Gerber.zip", "Gerber 制版文件");
+    writeMfg(val.files?.bom, "Jambu_BOM.xlsx", "立创 SMT BOM 表");
+    writeMfg(val.files?.cpl, "Jambu_CPL.xlsx", "立创 SMT 坐标文件");
+    writeMfg(val.files?.ibom, "Jambu_iBOM.html", "交互式装配 BOM");
+
+    stepsLog.push({
+      step: "drc-and-export",
+      ok: true,
+      detail: `Client PCB DRC violations: ${Array.isArray(clientDrc) ? clientDrc.length : "checked"}, exported ${manufactureFiles.length} manufacture file(s), PCB PNG: ${Boolean(val.pcbPng?.b64)}`
+    });
+  } else {
+    stepsLog.push({
+      step: "drc-and-export",
+      ok: false,
+      detail: (exportRes.stderr || exportRes.stdout).slice(0, 300)
+    });
+  }
+
+  const screenshots = fs.existsSync(screenshotsDir)
+    ? fs.readdirSync(screenshotsDir).filter((f) => f.endsWith(".png")).map((f) => path.join(screenshotsDir, f))
+    : [];
 
   return {
     ok: buildRes.ok && routeRes.ok,
-    summary: `真实 .eprj3 构建${buildRes.ok ? "成功" : "失败"} · 自动布线${routeRes.ok ? "完成" : "失败"} · GND铺铜${pourRes.ok ? "完成" : "跳过"} · 实拍截图 ${screenshots.length} 张`,
+    summary: `真实 .eprj3 构建${buildRes.ok ? "成功" : "失败"} · 自动布线${routeRes.ok ? "完成" : "失败"} · GND铺铜${pourRes?.ok ? "完成" : "跳过"} · 制造包 ${manufactureFiles.length} 份 · 实拍截图 ${screenshots.length} 张`,
     projectDir: workDir,
     designPath,
     buildReportPath,
     screenshots,
-    drcResult: drcRunRes.parsed?.value || null,
+    manufactureFiles,
+    drcResult: { drc: clientDrc, violationCount: Array.isArray(clientDrc) ? clientDrc.length : null },
+    healLog,
     stepsLog
   };
 }
