@@ -160,6 +160,7 @@ export const BLOCK_REGISTRY = {
             ref: "U_MCU",
             part: { lcsc: "C2838502", name: "ESP32-C3-MINI-1", value: "ESP32-C3", footprint: "ESP32-C3-HDR10", jlcpcbClass: "Extended Part", role: "Wi-Fi/BLE RISC-V MCU" },
             kind: "custom",
+            pinoutSource: "Espressif ESP32-C3-MINI-1 Datasheet (10-pin minimal breakout header, strapping-safe GPIO4/5/6/7/10/3)",
             xMm: cx,
             yMm: y,
             angle: 0,

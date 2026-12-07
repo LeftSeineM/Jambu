@@ -1,0 +1,81 @@
+[
+  {
+    "label": "Jambu Deterministic Baseline",
+    "model": "local-rules",
+    "cases": 6,
+    "schemaPassPct": 100,
+    "solvePassPct": 100,
+    "avgBlockRecallPct": 100,
+    "avgBasicPartPct": 91.8,
+    "avgLatencyMs": 0.2,
+    "avgTokens": 0,
+    "details": [
+      {
+        "id": "B1-nightlight-basic",
+        "validJson": true,
+        "schemaOk": true,
+        "solveOk": true,
+        "blockRecall": 100,
+        "basicRatio": 91.7,
+        "autoInjected": 1,
+        "ms": 0,
+        "tokens": 0
+      },
+      {
+        "id": "B2-nightlight-red-8led",
+        "validJson": true,
+        "schemaOk": true,
+        "solveOk": true,
+        "blockRecall": 100,
+        "basicRatio": 92.9,
+        "autoInjected": 1,
+        "ms": 0,
+        "tokens": 0
+      },
+      {
+        "id": "B3-esp32-oled-desk",
+        "validJson": true,
+        "schemaOk": true,
+        "solveOk": true,
+        "blockRecall": 100,
+        "basicRatio": 94.1,
+        "autoInjected": 2,
+        "ms": 0,
+        "tokens": 0
+      },
+      {
+        "id": "B4-esp32-4key-pad",
+        "validJson": true,
+        "schemaOk": true,
+        "solveOk": true,
+        "blockRecall": 100,
+        "basicRatio": 88.9,
+        "autoInjected": 1,
+        "ms": 1,
+        "tokens": 0
+      },
+      {
+        "id": "B5-esp32-smart-lamp",
+        "validJson": true,
+        "schemaOk": true,
+        "solveOk": true,
+        "blockRecall": 100,
+        "basicRatio": 93.3,
+        "autoInjected": 2,
+        "ms": 0,
+        "tokens": 0
+      },
+      {
+        "id": "B6-compact-45mm-lamp",
+        "validJson": true,
+        "schemaOk": true,
+        "solveOk": true,
+        "blockRecall": 100,
+        "basicRatio": 90,
+        "autoInjected": 1,
+        "ms": 0,
+        "tokens": 0
+      }
+    ]
+  }
+]

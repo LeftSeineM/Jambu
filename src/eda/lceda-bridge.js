@@ -54,7 +54,8 @@ export function doctor() {
 export function getActiveSessionId() {
   const res = runLcedaCli(["session", "list"]);
   if (!res.ok || !Array.isArray(res.value) || res.value.length === 0) return null;
-  return res.value[0].sessionId;
+  const alive = res.value.find((s) => s.status === "alive");
+  return alive ? alive.sessionId : null;
 }
 
 export function invokeInSession(sessionId, code, argsObj = undefined, timeoutMs = 60000) {

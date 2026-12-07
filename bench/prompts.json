@@ -1,0 +1,38 @@
+[
+  {
+    "id": "B1-nightlight-basic",
+    "wish": "我想做一个 50x50mm 的 Type-C 桌面触摸小夜灯，6 颗白光 LED，正面印上 JAMBU LITE",
+    "expectBlocks": ["usb-c-5v", "ttp223-touch", "mosfet-driver", "led-ring"],
+    "expectMcu": false
+  },
+  {
+    "id": "B2-nightlight-red-8led",
+    "wish": "帮我设计一个 60x60mm 的红色氛围灯，带触摸开关和 8 颗红光 LED，印字 RED MOOD",
+    "expectBlocks": ["usb-c-5v", "ttp223-touch", "mosfet-driver", "led-ring"],
+    "expectMcu": false
+  },
+  {
+    "id": "B3-esp32-oled-desk",
+    "wish": "做一个 65x65mm 的 ESP32-C3 桌面小摆件，带一块 OLED 屏幕和 2 个按键，正面印 SMART DESK",
+    "expectBlocks": ["usb-c-5v", "ldo-3v3", "mcu-esp32c3-min", "i2c-oled-header", "tact-button"],
+    "expectMcu": true
+  },
+  {
+    "id": "B4-esp32-4key-pad",
+    "wish": "帮我做一个 70x50mm 的 ESP32-C3 迷你 4 键宏键盘，带 4 个按键，正面印 MACROPAD",
+    "expectBlocks": ["usb-c-5v", "ldo-3v3", "mcu-esp32c3-min", "tact-button"],
+    "expectMcu": true
+  },
+  {
+    "id": "B5-esp32-smart-lamp",
+    "wish": "设计一个 65x65mm 的 ESP32-C3 智能氛围灯，带 OLED 屏幕、2 个按键和 4 颗白光灯，印上 AI LAMP",
+    "expectBlocks": ["usb-c-5v", "ldo-3v3", "mcu-esp32c3-min", "i2c-oled-header", "tact-button", "mosfet-driver", "led-ring"],
+    "expectMcu": true
+  },
+  {
+    "id": "B6-compact-45mm-lamp",
+    "wish": "极简 45x45mm 迷你触摸小夜灯，4 颗白光 LED，Type-C 供电",
+    "expectBlocks": ["usb-c-5v", "ttp223-touch", "mosfet-driver", "led-ring"],
+    "expectMcu": false
+  }
+]

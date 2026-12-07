@@ -156,6 +156,7 @@ export function compileBlockGraph(spec) {
         role: p.part.role,
         virtual: Boolean(p.part.virtual),
         kind: p.kind,
+        pinoutSource: p.pinoutSource,
         symbol: p.symbol,
         customFootprint: p.footprint,
         locked: Boolean(p.locked),

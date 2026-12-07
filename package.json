@@ -9,6 +9,8 @@
   "scripts": {
     "doctor": "node src/cli.js doctor",
     "slice": "node src/cli.js slice",
+    "wish": "node src/cli.js wish",
+    "bench": "node bench/run-bench.js",
     "case1": "node src/cli.js slice --spec cases/case1-touch-nightlight/jambu.spec.json --out cases/case1-touch-nightlight/dist"
   },
   "keywords": [

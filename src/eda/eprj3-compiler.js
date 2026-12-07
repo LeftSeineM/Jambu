@@ -73,7 +73,15 @@ function buildBaseDesign(solved) {
     } else if (c.kind === "led") {
       parts.push({ id: c.ref, symbol: "LED", footprint: "LED0603", value: c.value, lcsc: c.lcsc, polarity: { "1": "+", "2": "-" }, pins: c.pins });
     } else if (c.kind === "custom") {
-      parts.push({ id: c.ref, symbol: c.symbol, footprint: c.customFootprint, value: c.value, lcsc: c.virtual ? undefined : c.lcsc, pins: c.pins });
+      parts.push({
+        id: c.ref,
+        symbol: c.symbol,
+        footprint: c.customFootprint,
+        value: c.value,
+        lcsc: c.virtual ? undefined : c.lcsc,
+        pinoutSource: c.pinoutSource,
+        pins: c.pins
+      });
     }
 
     pcbPlace[c.ref] = [Math.round(c.pcb.xMil), Math.round(c.pcb.yMil), c.pcb.angle];
@@ -354,7 +362,7 @@ export function buildRealEprj3Project(solved, outDir) {
   const shotRes = runNode("scripts/eda.js", ["screenshot", "--dir", workDir, "--out", screenshotsDir], 120000);
   stepsLog.push({ step: "sch-screenshot", ok: shotRes.ok, detail: shotRes.ok ? "Captured schematic PNG" : (shotRes.stderr || "").slice(0, 200) });
 
-  // Run client PCB DRC + capture PCB PNG + export REAL Gerber / BOM / CPL / iBOM binary payloads
+  // Call A: Client PCB DRC + REAL Gerber.zip / BOM.xlsx / CPL.xlsx (compact, well under 8MB IPC limit)
   const exportScriptPath = path.join(outDir, "_jambu_export.js");
   fs.writeFileSync(
     exportScriptPath,
@@ -371,23 +379,11 @@ export function buildRealEprj3Project(solved, outDir) {
     }
 
     const drcRes = await eda.pcb_Drc.check(true, false, true);
-
-    // Zoom to board outline and capture real routed PCB canvas PNG
-    let pcbPng = null;
-    try {
-      await eda.pcb_Document.zoomToBoardOutline();
-      await new Promise(r => setTimeout(r, 800));
-      const img = await eda.dmt_EditorControl.getCurrentRenderedAreaImage();
-      pcbPng = await blobToBase64(img);
-    } catch (e) {}
-
-    let gerber = null, bom = null, cpl = null, ibom = null;
+    let gerber = null, bom = null, cpl = null;
     try { gerber = await blobToBase64(await eda.pcb_ManufactureData.getGerberFile("Jambu_Gerber")); } catch (e) {}
     try { bom = await blobToBase64(await eda.pcb_ManufactureData.getBomFile("Jambu_BOM", "xlsx")); } catch (e) {}
     try { cpl = await blobToBase64(await eda.pcb_ManufactureData.getPickAndPlaceFile("Jambu_CPL", "xlsx", "mm")); } catch (e) {}
-    try { ibom = await blobToBase64(await eda.pcb_ManufactureData.getInteractiveBomFile("Jambu_iBOM")); } catch (e) {}
-
-    return { drc: drcRes, pcbPng, files: { gerber, bom, cpl, ibom } };
+    return { drc: drcRes, files: { gerber, bom, cpl } };
     `,
     "utf-8"
   );
@@ -400,11 +396,6 @@ export function buildRealEprj3Project(solved, outDir) {
     const val = exportRes.parsed.value;
     clientDrc = val.drc;
 
-    if (val.pcbPng?.b64) {
-      const pcbPngPath = path.join(screenshotsDir, "PCB1.png");
-      fs.writeFileSync(pcbPngPath, Buffer.from(val.pcbPng.b64, "base64"));
-    }
-
     const writeMfg = (obj, defaultFileName, label) => {
       if (!obj?.b64) return;
       const outFile = path.join(mfgDir, defaultFileName);
@@ -416,12 +407,11 @@ export function buildRealEprj3Project(solved, outDir) {
     writeMfg(val.files?.gerber, "Jambu_Gerber.zip", "Gerber 制版文件");
     writeMfg(val.files?.bom, "Jambu_BOM.xlsx", "立创 SMT BOM 表");
     writeMfg(val.files?.cpl, "Jambu_CPL.xlsx", "立创 SMT 坐标文件");
-    writeMfg(val.files?.ibom, "Jambu_iBOM.html", "交互式装配 BOM");
 
     stepsLog.push({
       step: "drc-and-export",
       ok: true,
-      detail: `Client PCB DRC violations: ${Array.isArray(clientDrc) ? clientDrc.length : "checked"}, exported ${manufactureFiles.length} manufacture file(s), PCB PNG: ${Boolean(val.pcbPng?.b64)}`
+      detail: `Client PCB DRC violations: ${Array.isArray(clientDrc) ? clientDrc.length : "checked"}, exported ${manufactureFiles.length} manufacture file(s)`
     });
   } else {
     stepsLog.push({
@@ -429,6 +419,33 @@ export function buildRealEprj3Project(solved, outDir) {
       ok: false,
       detail: (exportRes.stderr || exportRes.stdout).slice(0, 300)
     });
+  }
+
+  // Call B: Capture real routed & poured PCB canvas PNG separately (avoids IPC payload limit)
+  const pcbShotScriptPath = path.join(outDir, "_jambu_pcb_shot.js");
+  fs.writeFileSync(
+    pcbShotScriptPath,
+    `
+    await eda.pcb_Document.zoomToBoardOutline();
+    await new Promise(r => setTimeout(r, 900));
+    const img = await eda.dmt_EditorControl.getCurrentRenderedAreaImage();
+    if (!img) return { ok: false };
+    const buf = new Uint8Array(await img.arrayBuffer());
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < buf.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
+    }
+    return { ok: true, size: buf.length, b64: btoa(bin) };
+    `,
+    "utf-8"
+  );
+  const pcbShotRes = runNode("scripts/eda.js", ["run", "--dir", workDir, "--file", pcbShotScriptPath, "--pcb"], 120000);
+  if (pcbShotRes.ok && pcbShotRes.parsed?.value?.b64) {
+    fs.writeFileSync(path.join(screenshotsDir, "PCB1.png"), Buffer.from(pcbShotRes.parsed.value.b64, "base64"));
+    stepsLog.push({ step: "pcb-screenshot", ok: true, detail: `Captured PCB1.png (${pcbShotRes.parsed.value.size} bytes)` });
+  } else {
+    stepsLog.push({ step: "pcb-screenshot", ok: false, detail: (pcbShotRes.stderr || pcbShotRes.stdout).slice(0, 240) });
   }
 
   const screenshots = fs.existsSync(screenshotsDir)
