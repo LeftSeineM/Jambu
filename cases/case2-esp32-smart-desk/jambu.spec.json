@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "0.1.0",
+  "id": "case2-esp32-smart-desk",
+  "name": "Jambu ESP32-C3 智能桌面摆件",
+  "wish": "帮我做一个 65x65mm 的 ESP32-C3 智能桌面摆件，带一块 OLED 屏幕、2 个按键和 4 颗白光氛围灯，正面印 SMART DESK",
+  "blocks": [
+    { "id": "usb-c-5v", "powerIndicatorLed": true },
+    { "id": "mcu-esp32c3-min" },
+    { "id": "i2c-oled-header" },
+    { "id": "tact-button", "count": 2 },
+    { "id": "led-ring", "count": 4, "ledType": "LED_WHITE_0603", "targetCurrentMaPerLed": 10 }
+  ],
+  "board": {
+    "widthMm": 65,
+    "heightMm": 65,
+    "cornerRadiusMm": 5,
+    "thicknessMm": 1.6,
+    "layers": 2,
+    "mountingHoles": { "enabled": true, "diameterMm": 2.2, "insetMm": 4.0 },
+    "silkscreenTitle": "SMART DESK"
+  },
+  "enclosure": {
+    "enabled": true,
+    "printer": "Bambu Lab",
+    "wallThicknessMm": 2.0,
+    "clearanceMm": 0.4,
+    "baseHeightMm": 10.0,
+    "lidHeightMm": 8.0,
+    "usbCutoutWidthMm": 10.0,
+    "usbCutoutHeightMm": 4.2,
+    "diffuserWindow": true
+  }
+}
