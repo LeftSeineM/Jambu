@@ -5,6 +5,7 @@ import { findLcedaCli } from "../eda/lceda-bridge.js";
 
 const JLC_ASSISTANT_CANDIDATES = [
   process.env.JLC_ASSISTANT_EXE,
+  "D:\\Software\\JLC\\jlc-assistant\\jlc-assistant.exe",
   "D:\\Software\\JLC\\jlc-assistant.exe"
 ].filter(Boolean);
 
