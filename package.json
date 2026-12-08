@@ -13,7 +13,9 @@
     "bench": "node bench/run-bench.js",
     "case1": "node src/cli.js slice --spec cases/case1-touch-nightlight/jambu.spec.json --out cases/case1-touch-nightlight/dist",
     "case2": "node src/cli.js slice --spec cases/case2-esp32-smart-desk/jambu.spec.json --out cases/case2-esp32-smart-desk/dist",
-    "case3": "node src/cli.js slice --spec cases/case3-macropad-4key/jambu.spec.json --out cases/case3-macropad-4key/dist"
+    "case3": "node src/cli.js slice --spec cases/case3-macropad-4key/jambu.spec.json --out cases/case3-macropad-4key/dist",
+    "order:case3": "node src/cli.js order --case case3-macropad-4key --color 嘉立创紫色",
+    "print:case3": "node src/cli.js print --case case3-macropad-4key"
   },
   "keywords": [
     "lceda",

@@ -9,6 +9,7 @@ import { compileBlockGraph } from "./solver/graph-compiler.js";
 import { generateEnclosureStls } from "./enclosure/stl-generator.js";
 import { generateFirmware } from "./firmware/firmware-generator.js";
 import { generateSliceReportHtml } from "./report/html-report.js";
+import { launchJlcOrder, launchBambuPrint } from "./launch/one-stop.js";
 
 function parseArgs(argv) {
   const cmd = argv[2] || "help";
@@ -149,11 +150,27 @@ async function main() {
     return;
   }
 
+  if (cmd === "order") {
+    const caseDir = opts.dir || path.join("cases", opts.case || "case3-macropad-4key", "dist");
+    const res = launchJlcOrder(path.resolve(caseDir), opts);
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  if (cmd === "print") {
+    const caseDir = opts.dir || path.join("cases", opts.case || "case3-macropad-4key", "dist");
+    const res = launchBambuPrint(path.resolve(caseDir), opts);
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
   console.log(
     "Jambu Hardware Slicer CLI\n" +
       "  jambu doctor\n" +
       '  jambu wish "<自然语言愿望>" [--out <dir>] [--offline] [--skip-eda]\n' +
-      "  jambu slice --spec <jambu.spec.json> --out <dir> [--skip-eda]"
+      "  jambu slice --spec <jambu.spec.json> --out <dir> [--skip-eda]\n" +
+      "  jambu order --case <case3-macropad-4key> [--color 嘉立创紫色] [--mode assistant|eda]\n" +
+      "  jambu print --case <case3-macropad-4key>"
   );
 }
 
